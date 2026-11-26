@@ -94,6 +94,7 @@ int tree_deserialize_int(const char** strp, int* num);
 #include <string.h>
 #include <ctype.h>
 #include <limits.h>
+#include <sys/param.h>
 
 TreeError tree_new_node(TreeNode** node_ptr, TreeElement_t* el) {
     assert(node_ptr != NULL);
@@ -360,8 +361,8 @@ TreeError tree_dot_dump(TreeNode* node) {
 size_t tree_get_depth(TreeNode* root) {
     if (root == 0) return 0;
 
-    return  tree_get_depth(root->left) + \
-            tree_get_depth(root->right);
+    return  MAX(tree_get_depth(root->left),
+            tree_get_depth(root->right)) + 1;
 }
 
 static int recursive_tree_walk(TreeNode* node, size_t depth, TreeWalkHandler_t handler) {
