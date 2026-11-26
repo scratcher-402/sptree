@@ -72,6 +72,8 @@ TreeError tree_attach(TreeNode* parent, TreeNode* child, TreeAttachMode mode);
 TreeError tree_detach(TreeNode* child);
 
 bool tree_leaf(TreeNode* node);
+bool tree_is_empty(TreeNode* node);
+size_t tree_get_depth(TreeNode* root);
 
 TreeError tree_dump(TreeNode* root, FILE* file);
 TreeError tree_dot_dump(TreeNode* node);
@@ -179,6 +181,10 @@ TreeError tree_detach(TreeNode* child) {
 
 bool tree_leaf(TreeNode* node) {
     return (node->left == NULL && node->right == NULL);
+}
+
+bool tree_is_empty(TreeNode* node) {
+    return node == NULL;
 }
 
 TreeError tree_dump(TreeNode* root, FILE* file) {
