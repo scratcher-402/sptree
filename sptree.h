@@ -59,6 +59,8 @@ typedef enum {
 // Handler types for tree_walk and tree_custom_walk
 typedef int (*TreeWalkHandler_t)(TreeNode* node, TreeWalkStatus status, size_t depth);
 typedef int (*TreeCustomWalkHandler_t)(TreeNode* node, TreeWalkDirection* direction, TreeNodeType type, size_t depth);
+typedef int (*TreeWalkRHandler_t)(TreeNode* node, TreeWalkStatus status, size_t depth, void* arg);
+typedef int (*TreeCustomWalkRHandler_t)(TreeNode* node, TreeWalkDirection* direction, TreeNodeType type, size_t depth, void* arg);
 
 // Function types for (De-)serialization and destruction
 typedef int (*NodeSerializer_t)(TreeElement_t* el, FILE* file);
@@ -90,7 +92,9 @@ TreeError tree_parse(TreeNode** root, const char* str);
 void tree_free(TreeNode** node_ptr);
 
 int tree_walk(TreeNode* root, TreeWalkHandler_t handler);
+int tree_walk_r(TreeNode* root, TreeWalkRHandler_t handler, void* arg);
 int tree_custom_walk(TreeNode* root, TreeCustomWalkHandler_t handler);
+int tree_custom_walk_r(TreeNode* root, TreeCustomWalkRHandler_t handler, void* arg);
 
 void tree_verify(TreeNode* node);
 
@@ -411,6 +415,32 @@ int tree_walk(TreeNode* root, TreeWalkHandler_t handler) {
     return recursive_tree_walk(root, 0, handler);
 }
 
+static int recursive_tree_walk_r(TreeNode* node, size_t depth, TreeWalkRHandler_t handler, void* arg) {
+    int err = 0;
+
+    if (node == NULL) {
+        return handler(NULL, TWS_EMPTY, depth, arg);
+    } else {
+        handler(node, TWS_PRE, depth, arg);
+
+        err = recursive_tree_walk_r(node->left, depth + 1, handler, arg);
+        if (err) return err;
+
+        handler(node, TWS_IN, depth, arg);
+
+        err = recursive_tree_walk_r(node->right, depth + 1, handler, arg);
+        if (err) return err;
+
+        handler(node, TWS_POST, depth, arg);
+    }
+
+    return 0;
+}
+
+int tree_walk_r(TreeNode* root, TreeWalkRHandler_t handler, void* arg) {
+    return recursive_tree_walk_r(root, 0, handler, arg);
+}
+
 static int recursive_custom_walk(TreeNode* node, size_t depth, TreeCustomWalkHandler_t handler) {
     TreeWalkDirection dir = TWD_QUIT;
     TreeNodeType type = tree_get_type(node);
@@ -445,6 +475,42 @@ static int recursive_custom_walk(TreeNode* node, size_t depth, TreeCustomWalkHan
 
 int tree_custom_walk(TreeNode* root, TreeCustomWalkHandler_t handler) {
     return recursive_custom_walk(root, 0, handler);
+}
+
+static int recursive_custom_walk_r(TreeNode* node, size_t depth, TreeCustomWalkRHandler_t handler, void* arg) {
+    TreeWalkDirection dir = TWD_QUIT;
+    TreeNodeType type = tree_get_type(node);
+
+    if (node == NULL) {
+        return handler(NULL, &dir, type, depth, arg);
+    }
+
+    int err = handler(node, &dir, type, depth, arg);
+    if (err) return err;
+
+    switch (dir) {
+        case TWD_LEFT:
+            return recursive_custom_walk_r(node->left, depth + 1, handler, arg);
+
+        case TWD_RIGHT:
+            return recursive_custom_walk_r(node->right, depth + 1, handler, arg);
+
+        case TWD_UP:
+            return recursive_custom_walk_r(node->parent, depth - 1, handler, arg);
+
+        case TWD_QUIT:
+            return 0;
+
+        default:
+            $err("[recursive_custom_walk] Invalid value passed for tree walk direction");
+            return 1;
+    }
+
+    return 0;
+}
+
+int tree_custom_walk_r(TreeNode* root, TreeCustomWalkRHandler_t handler, void* arg) {
+    return recursive_custom_walk_r(root, 0, handler, arg);
 }
 
 void tree_verify_fail(TreeNode* node, const char* comment, const char* expr) {
