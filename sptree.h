@@ -25,6 +25,7 @@ typedef enum {
     TREE_ERR_PARSE,
     TREE_ERR_DUMP,
     TREE_ERR_WRITE,
+    TREE_ERR_WALK,
 } TreeError;
 
 typedef enum {
@@ -90,6 +91,10 @@ TreeError tree_dot_dump(TreeNode* node);
 TreeError tree_parse(TreeNode** root, const char* str);
 
 void tree_free(TreeNode** node_ptr);
+
+TreeError tree_get_parent(TreeNode* node, TreeNode** target_ptr);
+TreeError tree_get_left(TreeNode* node, TreeNode** target_ptr);
+TreeError tree_get_right(TreeNode* node, TreeNode** target_ptr);
 
 int tree_walk(TreeNode* root, TreeWalkHandler_t handler);
 int tree_walk_r(TreeNode* root, TreeWalkRHandler_t handler, void* arg);
@@ -383,11 +388,26 @@ TreeError tree_dot_dump(TreeNode* node) {
 }
 
 size_t tree_get_depth(TreeNode* root) {
+    assert(root != NULL);
     if (root == 0) return 0;
 
     return  MAX(tree_get_depth(root->left),
             tree_get_depth(root->right)) + 1;
 }
+
+#define DEFINE_GET_FUNC(type) TreeError tree_get_##type(TreeNode* node, TreeNode** target_ptr) { \
+                                assert(node != NULL); \
+                                assert(target_ptr != NULL); \
+                                \
+                                if (node->type == NULL) return TREE_ERR_WALK; \
+                                \
+                                *target_ptr = node->type; \
+                                return TREE_OK; \
+                            }
+
+DEFINE_GET_FUNC(parent);
+DEFINE_GET_FUNC(left);
+DEFINE_GET_FUNC(right);
 
 static int recursive_tree_walk(TreeNode* node, size_t depth, TreeWalkHandler_t handler) {
     int err = 0;
