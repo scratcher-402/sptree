@@ -43,24 +43,31 @@ typedef enum {
 typedef enum {
     TWD_LEFT,
     TWD_RIGHT,
+    TWD_UP,
     TWD_QUIT,
 } TreeWalkDirection;
 
+// The node type is calculated as a bitmask (bitwise OR of TNT_LEFT, TNT_RIGHT and TNT_PARENT)
+// depending on whether the node has a left child, a right child or a parent.
 typedef enum {
-    TNT_LEAF = 0,
+    TNT_NONE = 0,
     TNT_LEFT = 1,
     TNT_RIGHT = 2,
-    TNT_BOTH = 3,
+    TNT_PARENT = 4,
 } TreeNodeType;
 
+// Handler types for tree_walk and tree_custom_walk
 typedef int (*TreeWalkHandler_t)(TreeNode* node, TreeWalkStatus status, size_t depth);
 typedef int (*TreeCustomWalkHandler_t)(TreeNode* node, TreeWalkDirection* direction, TreeNodeType type, size_t depth);
 
+// Function types for (De-)serialization and destruction
 typedef int (*NodeSerializer_t)(TreeElement_t* el, FILE* file);
 typedef int (*NodeDeserializer_t)(const char** strp, TreeElement_t* el);
 typedef void (*NodeDestructor_t)(TreeElement_t* el);
 typedef int (*NodeDotSerializer_t)(TreeElement_t* el, FILE* file);
 
+// You must provide your own implementation of these functions based on your type.
+// tree_element_destroy can be NULL.
 extern const NodeSerializer_t tree_element_serialize;
 extern const NodeDeserializer_t tree_element_deserialize;
 extern const NodeDestructor_t tree_element_destroy;
@@ -71,7 +78,8 @@ TreeError tree_new_node(TreeNode** node_ptr, TreeElement_t* elem);
 TreeError tree_attach(TreeNode* parent, TreeNode* child, TreeAttachMode mode);
 TreeError tree_detach(TreeNode* child);
 
-bool tree_leaf(TreeNode* node);
+TreeNodeType tree_get_type(TreeNode* node);
+bool tree_is_leaf(TreeNode* node);
 bool tree_is_empty(TreeNode* node);
 size_t tree_get_depth(TreeNode* root);
 
@@ -84,10 +92,14 @@ void tree_free(TreeNode** node_ptr);
 int tree_walk(TreeNode* root, TreeWalkHandler_t handler);
 int tree_custom_walk(TreeNode* root, TreeCustomWalkHandler_t handler);
 
+void tree_verify(TreeNode* node);
+
 int tree_serialize_int(int* num, FILE* file);
 int tree_deserialize_int(const char** strp, int* num);
 
 #ifdef SPTREE_IMPLEMENTATION
+
+static const size_t max_nodes_count = 1000000;
 
 #include <assert.h>
 #include <stdlib.h>
@@ -180,7 +192,15 @@ TreeError tree_detach(TreeNode* child) {
     return TREE_OK;
 }
 
-bool tree_leaf(TreeNode* node) {
+TreeNodeType tree_get_type(TreeNode* node) {
+    assert(node != NULL);
+
+    return  (node->left != NULL) | \
+            ((node->right != NULL) << 1) | \
+            ((node->parent != NULL) << 2);
+}
+
+bool tree_is_leaf(TreeNode* node) {
     return (node->left == NULL && node->right == NULL);
 }
 
@@ -226,7 +246,7 @@ static TreeError read_nil(const char** strp) {
     }
 }
 
-static TreeError recursive_tree_parse(const char** strp, TreeNode** node_ptr, TreeNode* parent) {
+static TreeError recursive_tree_parse(const char** strp, TreeNode** node_ptr) {
     skip_spaces(strp);
 
     TreeError err = read_nil(strp);
@@ -249,7 +269,7 @@ static TreeError recursive_tree_parse(const char** strp, TreeNode** node_ptr, Tr
     if (**strp != '(') goto error;
     *strp += 1;
 
-    err = recursive_tree_parse(strp, &left, curr_node);
+    err = recursive_tree_parse(strp, &left);
     if (err) goto error;
 
     skip_spaces(strp);
@@ -257,7 +277,7 @@ static TreeError recursive_tree_parse(const char** strp, TreeNode** node_ptr, Tr
     *strp += 1;
     skip_spaces(strp);
 
-    err = recursive_tree_parse(strp, &right, curr_node);
+    err = recursive_tree_parse(strp, &right);
     if (err) goto error;
 
     skip_spaces(strp);
@@ -286,7 +306,7 @@ cleanup:
 TreeError tree_parse(TreeNode** root, const char* str) {
     const char** strp = &str;
 
-    return recursive_tree_parse(&str, root, NULL);
+    return recursive_tree_parse(strp, root);
 }
 
 void tree_free(TreeNode** node_ptr) {
@@ -391,15 +411,9 @@ int tree_walk(TreeNode* root, TreeWalkHandler_t handler) {
     return recursive_tree_walk(root, 0, handler);
 }
 
-static TreeNodeType get_node_type(TreeNode* node) {
-    return (TreeNodeType)(
-        (node->left != NULL) | ((node->right != NULL) << 1)
-            );
-}
-
 static int recursive_custom_walk(TreeNode* node, size_t depth, TreeCustomWalkHandler_t handler) {
     TreeWalkDirection dir = TWD_QUIT;
-    TreeNodeType type = get_node_type(node);
+    TreeNodeType type = tree_get_type(node);
 
     if (node == NULL) {
         return handler(NULL, &dir, type, depth);
@@ -415,6 +429,9 @@ static int recursive_custom_walk(TreeNode* node, size_t depth, TreeCustomWalkHan
         case TWD_RIGHT:
             return recursive_custom_walk(node->right, depth + 1, handler);
 
+        case TWD_UP:
+            return recursive_custom_walk(node->parent, depth - 1, handler);
+
         case TWD_QUIT:
             return 0;
 
@@ -428,6 +445,63 @@ static int recursive_custom_walk(TreeNode* node, size_t depth, TreeCustomWalkHan
 
 int tree_custom_walk(TreeNode* root, TreeCustomWalkHandler_t handler) {
     return recursive_custom_walk(root, 0, handler);
+}
+
+void tree_verify_fail(TreeNode* node, const char* comment, const char* expr) {
+    $raw;
+    $fatal("VERIFY FAILED for node %p\n", node);
+    $fatal("    Comment: %s\n", comment);
+    if (expr) {
+        $fatal("    Expected this expression to be true:\n");
+        $fatal("        %s\n", expr);
+    }
+    $endraw;
+    abort();
+}
+
+#define tree_verify_check(node, expr, comment) if (!(expr)) tree_verify_fail((node), (comment), #expr);
+
+static int tree_verify_walk_handler(TreeNode* node, TreeWalkStatus status, size_t depth) {
+    if (status == TWS_PRE) {
+        tree_verify_check(node, depth < max_nodes_count, "If the depth is too much, the tree may have loops.");
+
+        if (!tree_is_leaf(node)) {
+            tree_verify_check(node, node->left != node->right, "Left and right children can't be the same");
+
+            if (node->parent != NULL) {
+                tree_verify_check(node, node->left != node->parent, "Check for 'parent -> child -> parent' loop");
+                tree_verify_check(node, node->right != node->parent, "Check for 'parent -> child -> parent' loop");
+            }
+
+            if (node->left != NULL) {
+                tree_verify_check(node, node->left->parent == node, "parent field of left child should be correct");
+            }
+
+            if (node->right != NULL) {
+                tree_verify_check(node, node->right->parent == node, "parent field of right child should be correct");
+            }
+        }
+    }
+
+    return 0;
+}
+
+void tree_verify(TreeNode* node) {
+    tree_verify_check(node, node != NULL, "Node is not null");
+
+    // Find root
+    TreeNode* root = node;
+    size_t depth = 0;
+    while (1) {
+        if (root->parent == NULL) break;
+
+        root = root->parent;
+        depth++;
+
+        if (depth >= max_nodes_count) tree_verify_fail(root, "Could not find a root node", NULL);
+    }
+
+    tree_walk(root, tree_verify_walk_handler);
 }
 
 /* Serialize/deserialize functions for int */
@@ -454,7 +528,7 @@ int tree_deserialize_int(const char** strp, int* num) {
         return TREE_ERR_PARSE;
     }
 
-    *num = long_num;
+    *num = (int)long_num;
     *strp = num_end;
     return TREE_OK;
 }

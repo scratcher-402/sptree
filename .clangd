@@ -1,4 +1,15 @@
 CompileFlags:
-    Add: [-DEDITOR]
+    Add: [-DEDITOR, -xc, -std=c11, -Wall, -Wextra]
 Diagnostics:
   Suppress: misc-definitions-in-headers
+  ClangTidy:
+    Add:
+      - clang-analyzer-*
+      - bugprone-*
+      - performance-*
+      - misc-redundant-expression
+      - readability-misleading-indentation
+      - portability-*
+    Remove:
+      - bugprone-easily-swappable-parameters
+    FastCheckFilter: Loose

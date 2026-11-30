@@ -18,8 +18,8 @@ void handle_error(TreeError err) {
     }
 }
 
-int walk_handler(int* n, TreeWalkStatus status, size_t depth) {
-    if (status == TWS_PRE) printf("value: %d, depth: %zu\n", *n, depth);
+int walk_handler(TreeNode* node, TreeWalkStatus status, size_t depth) {
+    if (status == TWS_PRE) printf("value: %d, depth: %zu\n", node->el, depth);
 
     return 0;
 }
@@ -61,6 +61,7 @@ int main() {
 
     tree_dump(root, stdout);
     putchar('\n');
+    tree_verify(root);
 
     tree_walk(root, walk_handler);
 
@@ -70,6 +71,7 @@ int main() {
 
     tree_dump(root, stdout);
     putchar('\n');
+    tree_verify(root);
 
     tree_free(&root);
 
