@@ -388,7 +388,6 @@ TreeError tree_dot_dump(TreeNode* node) {
 }
 
 size_t tree_get_depth(TreeNode* root) {
-    assert(root != NULL);
     if (root == 0) return 0;
 
     return  MAX(tree_get_depth(root->left),
