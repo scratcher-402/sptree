@@ -53,8 +53,8 @@ typedef enum {
 typedef enum {
     TNT_NONE = 0,
     TNT_LEFT = 1,
-    TNT_RIGHT = 2,
-    TNT_PARENT = 4,
+    TNT_RIGHT = 1 << 2,
+    TNT_PARENT = 1 << 4,
 } TreeNodeType;
 
 // Handler types for tree_walk and tree_custom_walk
@@ -89,6 +89,8 @@ size_t tree_get_depth(TreeNode* root);
 TreeError tree_dump(TreeNode* root, FILE* file);
 TreeError tree_dot_dump(TreeNode* node);
 TreeError tree_parse(TreeNode** root, const char* str);
+
+TreeError tree_copy(TreeNode* root, TreeNode** copy_root);
 
 void tree_free(TreeNode** node_ptr);
 
@@ -587,6 +589,36 @@ void tree_verify(TreeNode* node) {
     }
 
     tree_walk(root, tree_verify_walk_handler);
+}
+
+TreeError tree_copy(TreeNode* root, TreeNode** copy_root) {
+    assert(root != NULL);
+    assert(copy_root != NULL);
+
+    TreeError err = tree_new_node(copy_root, &root->el);
+    if (err) return err;
+
+    if (root->left) {
+        TreeNode* left_copy = NULL;
+
+        err = tree_copy(root->left, &left_copy);
+        if (err) return err;
+
+        err = tree_attach(*copy_root, left_copy, TREE_ATTACH_LEFT);
+        if (err) return err;
+    }
+
+    if (root->right) {
+        TreeNode* right_copy = NULL;
+
+        err = tree_copy(root->right, &right_copy);
+        if (err) return err;
+
+        err = tree_attach(*copy_root, right_copy, TREE_ATTACH_RIGHT);
+        if (err) return err;
+    }
+
+    return 0;
 }
 
 /* Serialize/deserialize functions for int */
